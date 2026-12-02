@@ -10,7 +10,7 @@ const GEMINI_OPENAI_BASE_URL =
 
 /**
  * Returns the configured chat/reasoning model:
- * - Uses Groq Chat Completions when GROQ_API_KEY is set (default: openai/gpt-oss-120b)
+ * - Uses Groq Chat Completions when GROQ_API_KEY is set (default: openai/gpt-oss-20b)
  * - Falls back to OpenAI when only OPENAI_API_KEY is configured (default: gpt-4o-mini)
  */
 export function getChatModel() {
@@ -28,6 +28,30 @@ export function getChatModel() {
     apiKey: env.OPENAI_API_KEY,
   });
   return openai(env.OPENAI_CHAT_MODEL);
+}
+
+/**
+ * Returns an ordered list of chat models (primary + fallback) so callers can
+ * fail over cleanly when a free-tier Groq model hits its daily TPD cap.
+ */
+export function getChatModelCandidates() {
+  const env = getServerEnv();
+  if (env.GROQ_API_KEY) {
+    const groq = createOpenAI({
+      apiKey: env.GROQ_API_KEY,
+      baseURL: GROQ_BASE_URL,
+    });
+    const orderedIds = Array.from(
+      new Set([
+        env.GROQ_CHAT_MODEL,
+        "openai/gpt-oss-20b",
+        "openai/gpt-oss-120b",
+      ])
+    );
+    return orderedIds.map((id) => groq.chat(id));
+  }
+
+  return [getChatModel()];
 }
 
 /**

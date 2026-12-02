@@ -18,7 +18,7 @@ const serverEnvSchema = z
         "DATABASE_URL must be a valid PostgreSQL connection string"
       ),
     GROQ_API_KEY: z.string().optional(),
-    GROQ_CHAT_MODEL: z.string().min(1).default("openai/gpt-oss-120b"),
+    GROQ_CHAT_MODEL: z.string().min(1).default("openai/gpt-oss-20b"),
     GEMINI_API_KEY: z.string().optional(),
     GEMINI_EMBEDDING_MODEL: z.string().min(1).default("gemini-embedding-001"),
     OPENAI_API_KEY: z.string().optional(),
@@ -80,7 +80,7 @@ export function getEnvStatus(): EnvStatus {
     chatProvider,
     chatModel:
       chatProvider === "groq"
-        ? process.env.GROQ_CHAT_MODEL?.trim() || "openai/gpt-oss-120b"
+        ? process.env.GROQ_CHAT_MODEL?.trim() || "openai/gpt-oss-20b"
         : process.env.OPENAI_CHAT_MODEL?.trim() || "gpt-4o-mini",
     embeddingProvider,
     embeddingModel:

@@ -1,6 +1,7 @@
 import "server-only";
 import { generateObject, generateText, type LanguageModel } from "ai";
 import type { z } from "zod";
+import { getChatModelCandidates } from "@/lib/ai";
 
 const ARRAY_WRAPPER_KEYS = [
   "results",
@@ -26,6 +27,14 @@ function parseRetryDelayMs(message: string): number {
     return Math.min(6000, Math.max(800, Math.ceil(Number(secMatch[1]) * 1000) + 250));
   }
   return 2000;
+}
+
+function isDailyQuotaError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return (
+    msg.toLowerCase().includes("tokens per day") ||
+    msg.includes("(TPD)")
+  );
 }
 
 function isRateLimitError(error: unknown): boolean {
@@ -91,56 +100,74 @@ function extractJsonObjectFromText(text: string): unknown {
 }
 
 /**
- * Wrapper around `generateObject` with rate-limit backoff and automatic
- * non-strict JSON fallback + single-object array repair for Groq/OpenAI-compatible models.
+ * Wrapper around `generateObject` with daily quota fallback across configured models,
+ * per-minute rate-limit backoff, and non-strict JSON fallback + single-object array repair.
  */
 export async function generateStructuredObject<T extends z.ZodTypeAny>(params: {
-  model: LanguageModel;
+  model?: LanguageModel;
   schema: T;
   system: string;
   prompt: string;
   temperature?: number;
 }): Promise<z.infer<T>> {
-  const maxAttempts = 3;
+  const candidates = params.model
+    ? [params.model, ...getChatModelCandidates().slice(1)]
+    : getChatModelCandidates();
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      const { object } = await generateObject({
-        model: params.model,
-        schema: params.schema,
-        system: params.system,
-        prompt: params.prompt,
-        temperature: params.temperature ?? 0,
-        maxRetries: 1,
-      });
-      return object as z.infer<T>;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
+  let lastError: unknown;
 
-      if (isRateLimitError(error) && attempt < maxAttempts) {
-        await sleep(parseRetryDelayMs(msg));
-        continue;
-      }
+  for (const activeModel of candidates) {
+    const maxAttempts = 3;
 
-      if (isJsonSchemaFailure(error)) {
-        // Fallback: ask for plain JSON and repair/validate with Zod locally.
-        const fallbackPrompt = `${params.prompt}\n\nIMPORTANT: Respond with ONLY a valid JSON object matching the required fields. Ensure array fields (such as "results", "questions", "assignments", "citations", "missing_concepts", "sourceChunkIds") are ALWAYS JSON arrays [...] even when containing 1 element.`;
-
-        const { text } = await generateText({
-          model: params.model,
-          system: `${params.system}\nOutput valid JSON only — no markdown fences or extra commentary.`,
-          prompt: fallbackPrompt,
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        const { object } = await generateObject({
+          model: activeModel,
+          schema: params.schema,
+          system: params.system,
+          prompt: params.prompt,
           temperature: params.temperature ?? 0,
           maxRetries: 1,
         });
+        return object as z.infer<T>;
+      } catch (error) {
+        lastError = error;
+        const msg = error instanceof Error ? error.message : String(error);
 
-        const parsed = repairSingleObjectArrays(extractJsonObjectFromText(text));
-        return params.schema.parse(parsed) as z.infer<T>;
+        // Daily TPD quota won't reset in seconds; immediately try next fallback model.
+        if (isDailyQuotaError(error)) {
+          break;
+        }
+
+        if (isRateLimitError(error) && attempt < maxAttempts) {
+          await sleep(parseRetryDelayMs(msg));
+          continue;
+        }
+
+        if (isJsonSchemaFailure(error)) {
+          // Fallback: ask for plain JSON and repair/validate with Zod locally.
+          const fallbackPrompt = `${params.prompt}\n\nIMPORTANT: Respond with ONLY a valid JSON object matching the required fields. Ensure array fields (such as "results", "questions", "assignments", "citations", "missing_concepts", "sourceChunkIds") are ALWAYS JSON arrays [...] even when containing 1 element.`;
+
+          const { text } = await generateText({
+            model: activeModel,
+            system: `${params.system}\nOutput valid JSON only — no markdown fences or extra commentary.`,
+            prompt: fallbackPrompt,
+            temperature: params.temperature ?? 0,
+            maxRetries: 1,
+          });
+
+          const parsed = repairSingleObjectArrays(
+            extractJsonObjectFromText(text)
+          );
+          return params.schema.parse(parsed) as z.infer<T>;
+        }
+
+        throw error;
       }
-
-      throw error;
     }
   }
 
-  throw new Error("Structured generation failed after retries.");
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Structured generation failed across available models.");
 }
