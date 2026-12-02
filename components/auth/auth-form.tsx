@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import {
   AlertCircle,
   ArrowRight,
@@ -9,6 +9,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  Sparkles,
   User,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -25,12 +26,12 @@ import { ThemeToggle } from "@/components/theme-toggle";
 
 export function AuthForm({
   initialMode = "login",
+  nextPath = "/",
 }: {
   initialMode?: "login" | "signup";
+  nextPath?: string;
 }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const nextPath = searchParams.get("next");
   const safeNext =
     nextPath && nextPath.startsWith("/") && !nextPath.startsWith("//")
       ? nextPath
@@ -41,7 +42,40 @@ export function AuthForm({
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const [demoLoading, setDemoLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+
+  const handleDemoLogin = async () => {
+    if (submitting || demoLoading) return;
+    setDemoLoading(true);
+    setError(null);
+
+    try {
+      const res = await fetch("/api/auth/demo", { method: "POST" });
+      const data = (await res.json().catch(() => null)) as {
+        user?: { name: string };
+        error?: string;
+      } | null;
+
+      if (!res.ok) {
+        throw new Error(
+          data?.error ||
+            `Demo login failed (HTTP ${res.status}). Restart the dev server if you recently pulled updates.`
+        );
+      }
+
+      toast.success("Signed in as Demo Student!");
+      router.replace(safeNext);
+      router.refresh();
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Could not start demo session.";
+      setError(message);
+      toast.error(message);
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,7 +102,10 @@ export function AuthForm({
       } | null;
 
       if (!res.ok) {
-        throw new Error(data?.error || "Authentication failed.");
+        throw new Error(
+          data?.error ||
+            `Authentication failed (HTTP ${res.status}). Please ensure the server was restarted after updating .env.local.`
+        );
       }
 
       toast.success(
@@ -241,7 +278,11 @@ export function AuthForm({
                 </div>
               ) : null}
 
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button
+                type="submit"
+                className="w-full"
+                disabled={submitting || demoLoading}
+              >
                 {submitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
@@ -255,6 +296,40 @@ export function AuthForm({
                 )}
               </Button>
             </form>
+
+            <div className="relative my-5">
+              <div className="absolute inset-0 flex items-center">
+                <span className="w-full border-t border-border" />
+              </div>
+              <div className="relative flex justify-center text-[11px] uppercase">
+                <span className="bg-card px-2 text-muted-foreground">
+                  Quick demo access
+                </span>
+              </div>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              className="w-full"
+              disabled={submitting || demoLoading}
+              onClick={() => void handleDemoLogin()}
+            >
+              {demoLoading ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" />
+                  Launching demo workspace...
+                </>
+              ) : (
+                <>
+                  <Sparkles className="size-4 text-primary" />
+                  Continue as Demo Student
+                </>
+              )}
+            </Button>
+            <p className="mt-2 text-center text-[11px] text-muted-foreground">
+              One-click demo account with a pre-loaded sample study guide.
+            </p>
           </CardContent>
         </Card>
       </div>

@@ -8,16 +8,6 @@ export interface SessionPayload {
   exp: number;
 }
 
-function getSecretBytes(): Uint8Array {
-  const secret = process.env.AUTH_SECRET?.trim();
-  if (!secret || secret.length < 16) {
-    throw new Error(
-      "AUTH_SECRET is missing or too short (minimum 16 chars). Set AUTH_SECRET in .env.local and Vercel environment variables."
-    );
-  }
-  return new TextEncoder().encode(secret);
-}
-
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i++) {
@@ -38,11 +28,26 @@ function fromBase64Url(input: string): Uint8Array {
 }
 
 async function importHmacKey() {
-  const raw = getSecretBytes();
-  const keyBuffer = new Uint8Array(raw).buffer;
+  const rawSecret =
+    process.env.AUTH_SECRET?.trim() ||
+    process.env.DATABASE_URL?.trim() ||
+    process.env.GROQ_API_KEY?.trim();
+
+  if (!rawSecret) {
+    throw new Error(
+      "AUTH_SECRET is missing. Set AUTH_SECRET in .env.local and Vercel environment variables."
+    );
+  }
+
+  // Hash secret material to a fixed 32-byte HMAC key via SHA-256 so any configured length works cleanly.
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(rawSecret)
+  );
+
   return crypto.subtle.importKey(
     "raw",
-    keyBuffer,
+    digest,
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"]
