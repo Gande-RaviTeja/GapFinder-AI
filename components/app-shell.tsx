@@ -2,11 +2,12 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   BookOpen,
   ClipboardCheck,
   GraduationCap,
+  LogOut,
   Menu,
   MessageSquareQuote,
   Target,
@@ -70,9 +71,13 @@ function getRouteMeta(pathname: string): NavItem {
 
 function SidebarContent({
   pathname,
+  user,
+  onSignOut,
   onNavigate,
 }: {
   pathname: string;
+  user: { name: string; email: string } | null;
+  onSignOut: () => void;
   onNavigate?: () => void;
 }) {
   return (
@@ -132,12 +137,38 @@ function SidebarContent({
         </nav>
       </div>
 
-      <div className="rounded-xl border border-border/80 bg-muted/40 p-3.5 text-xs text-muted-foreground">
-        <p className="font-medium text-foreground">Grounded in your PDFs</p>
-        <p className="mt-1 leading-relaxed">
-          Every question, verdict, and explanation cites exact pages from your
-          uploaded study materials.
-        </p>
+      <div className="space-y-3">
+        <div className="rounded-xl border border-border/80 bg-muted/40 p-3.5 text-xs text-muted-foreground">
+          <p className="font-medium text-foreground">Grounded in your PDFs</p>
+          <p className="mt-1 leading-relaxed">
+            Every question, verdict, and explanation cites exact pages from your
+            uploaded study materials.
+          </p>
+        </div>
+
+        {user ? (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-border/80 bg-card px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="truncate text-xs font-medium text-foreground">
+                {user.name}
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {user.email}
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={onSignOut}
+              className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+            >
+              <LogOut className="size-4" />
+            </Button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
@@ -145,8 +176,44 @@ function SidebarContent({
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [user, setUser] = React.useState<{ name: string; email: string } | null>(
+    null
+  );
+  const isAuthRoute =
+    pathname.startsWith("/login") || pathname.startsWith("/signup");
   const currentMeta = getRouteMeta(pathname);
+
+  React.useEffect(() => {
+    if (isAuthRoute) return;
+    let active = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data: { user?: { name: string; email: string } | null }) => {
+        if (active) setUser(data.user ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [isAuthRoute, pathname]);
+
+  const handleSignOut = React.useCallback(async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    setUser(null);
+    setMobileOpen(false);
+    router.replace("/login");
+    router.refresh();
+  }, [router]);
+
+  if (isAuthRoute) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <TooltipProvider delayDuration={250}>{children}</TooltipProvider>
+      </MotionConfig>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">
@@ -160,7 +227,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex min-h-screen bg-background text-foreground">
         {/* Desktop fixed sidebar */}
         <aside className="hidden md:flex md:w-60 md:shrink-0 md:flex-col border-r border-border bg-card/70">
-          <SidebarContent pathname={pathname} />
+          <SidebarContent
+            pathname={pathname}
+            user={user}
+            onSignOut={() => void handleSignOut()}
+          />
         </aside>
 
         {/* Main content area */}
@@ -186,6 +257,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </SheetHeader>
                   <SidebarContent
                     pathname={pathname}
+                    user={user}
+                    onSignOut={() => void handleSignOut()}
                     onNavigate={() => setMobileOpen(false)}
                   />
                 </SheetContent>

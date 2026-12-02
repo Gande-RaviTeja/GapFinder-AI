@@ -131,7 +131,8 @@ The benchmark harness in [scripts/eval.ts](scripts/eval.ts) evaluates **15 hand-
    ```
    Fill in `.env.local` (zero-cost default or OpenAI fallback):
    - `DATABASE_URL` — Neon Postgres connection string (`?sslmode=require`)
-   - `GROQ_API_KEY` + `GROQ_CHAT_MODEL` (defaults to `openai/gpt-oss-120b`)
+   - `AUTH_SECRET` — random 32+ byte hex secret for signing HTTP-only session cookies
+   - `GROQ_API_KEY` + `GROQ_CHAT_MODEL` (defaults to `openai/gpt-oss-20b`)
    - `GEMINI_API_KEY` + `GEMINI_EMBEDDING_MODEL` (defaults to `gemini-embedding-001`, 1536 dims)
    - *(Optional fallback)* `OPENAI_API_KEY` (`gpt-4o-mini` + `text-embedding-3-small`)
 
@@ -166,9 +167,9 @@ The benchmark harness in [scripts/eval.ts](scripts/eval.ts) evaluates **15 hand-
    - Keep the default Next.js build settings (`npm run build`).
    - Add the following **Environment Variables** in Vercel Project Settings (Production & Preview):
      - `DATABASE_URL`
-     - `OPENAI_API_KEY`
-     - `OPENAI_CHAT_MODEL` (`gpt-4o-mini`)
-     - `OPENAI_EMBEDDING_MODEL` (`text-embedding-3-small`)
+     - `AUTH_SECRET` (random hex secret for session cookies)
+     - `GROQ_API_KEY` & `GROQ_CHAT_MODEL` (`openai/gpt-oss-20b`)
+     - `GEMINI_API_KEY` & `GEMINI_EMBEDDING_MODEL` (`gemini-embedding-001`)
 
 3. **Verify Production Deployment:**
    - Visit `/api/health` on your deployed URL — verify it returns HTTP `200` with `"ok": true` and `"pgvectorEnabled": true`.

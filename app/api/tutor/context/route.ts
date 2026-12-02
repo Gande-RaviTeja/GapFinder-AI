@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { getSessionUser } from "@/lib/auth";
 import { chunks, documents, getDb } from "@/lib/db";
 import { getDatabaseUrl, getEnvStatus } from "@/lib/env";
 import { getGapMapData } from "@/lib/gaps";
@@ -26,6 +27,11 @@ export async function GET(request: Request) {
     });
   }
 
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const { searchParams } = new URL(request.url);
   const topic = searchParams.get("topic")?.trim() || "";
   const rawDocId = searchParams.get("documentId");
@@ -44,33 +50,36 @@ export async function GET(request: Request) {
 
   try {
     const db = getDb();
-    const gapData = await getGapMapData(documentId);
+    const gapData = await getGapMapData(documentId, user.id);
 
     const readyDocs = await db
       .select({ id: documents.id, title: documents.title })
       .from(documents)
-      .where(eq(documents.status, "ready"))
+      .where(and(eq(documents.status, "ready"), eq(documents.userId, user.id)))
       .orderBy(desc(documents.createdAt));
 
-    const docTopicRows = await db
-      .select({
-        documentId: chunks.documentId,
-        topic: chunks.topic,
-        chunkCount: sql<number>`count(*)::int`,
-      })
-      .from(chunks)
-      .groupBy(chunks.documentId, chunks.topic)
-      .orderBy(chunks.topic);
+    const readyDocIds = readyDocs.map((d) => d.id);
+    const docTopicRows =
+      readyDocIds.length > 0
+        ? await db
+            .select({
+              documentId: chunks.documentId,
+              topic: chunks.topic,
+              chunkCount: sql<number>`count(*)::int`,
+            })
+            .from(chunks)
+            .where(inArray(chunks.documentId, readyDocIds))
+            .groupBy(chunks.documentId, chunks.topic)
+            .orderBy(chunks.topic)
+        : [];
 
     const docTitleMap = new Map(readyDocs.map((d) => [d.id, d.title]));
-    const availableTopics = docTopicRows
-      .filter((row) => docTitleMap.has(row.documentId))
-      .map((row) => ({
-        documentId: row.documentId,
-        documentTitle: docTitleMap.get(row.documentId) ?? "Document",
-        topic: row.topic,
-        chunkCount: Number(row.chunkCount ?? 0),
-      }));
+    const availableTopics = docTopicRows.map((row) => ({
+      documentId: row.documentId,
+      documentTitle: docTitleMap.get(row.documentId) ?? "Document",
+      topic: row.topic,
+      chunkCount: Number(row.chunkCount ?? 0),
+    }));
 
     const selectedGap = topic
       ? gapData.topics.find(
@@ -80,12 +89,19 @@ export async function GET(request: Request) {
         ) ?? null
       : null;
 
+    const scopedDocId =
+      documentId !== undefined
+        ? readyDocIds.includes(documentId)
+          ? documentId
+          : undefined
+        : selectedGap?.documentId ?? readyDocIds[0];
+
     let sourceChunks: CitedChunkDetail[] = [];
-    if (topic && getEnvStatus().configured) {
+    if (topic && scopedDocId !== undefined && getEnvStatus().configured) {
       const retrieved = await retrieveForTopic(
         topic,
         selectedGap?.topMissingConcepts ?? [],
-        { documentId }
+        { documentId: scopedDocId }
       );
       sourceChunks = retrieved.map((c) => ({
         id: c.id,

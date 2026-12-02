@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
 import { getEnvStatus } from "@/lib/env";
 import { gradeQuestionAttempt } from "@/lib/grading";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -30,6 +31,11 @@ export async function POST(request: Request) {
     );
   }
 
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -46,7 +52,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await gradeQuestionAttempt(parsed.data);
+    const result = await gradeQuestionAttempt({
+      ...parsed.data,
+      userId: user.id,
+    });
     return NextResponse.json(result);
   } catch (error) {
     const message =

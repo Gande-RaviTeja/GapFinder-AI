@@ -24,6 +24,7 @@ import { generateStructuredObject } from "@/lib/structured";
 
 export interface GenerateQuizOptions {
   documentId: number;
+  userId?: number;
   topics?: string[];
   count: number;
   mode?: "standard" | "weak_topics";
@@ -205,7 +206,14 @@ export async function generateQuizForDocument(
   const [doc] = await db
     .select()
     .from(documents)
-    .where(eq(documents.id, options.documentId))
+    .where(
+      typeof options.userId === "number"
+        ? and(
+            eq(documents.id, options.documentId),
+            eq(documents.userId, options.userId)
+          )
+        : eq(documents.id, options.documentId)
+    )
     .limit(1);
 
   if (!doc) {
@@ -236,7 +244,7 @@ export async function generateQuizForDocument(
   let topicBudgets: Array<{ topic: string; count: number }>;
 
   if (options.mode === "weak_topics") {
-    const gapData = await getGapMapData(options.documentId);
+    const gapData = await getGapMapData(options.documentId, options.userId);
     const masteryByTopic = new Map(
       gapData.topics.map((t) => [t.topic, t.masteryPct])
     );

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
 import { getEnvStatus } from "@/lib/env";
 import { generateQuizForDocument } from "@/lib/quiz";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -29,6 +30,11 @@ export async function POST(request: Request) {
     );
   }
 
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -47,7 +53,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const result = await generateQuizForDocument(parsed.data);
+    const result = await generateQuizForDocument({
+      ...parsed.data,
+      userId: user.id,
+    });
     return NextResponse.json({
       questions: result.questions,
       generatedCount: result.questions.length,

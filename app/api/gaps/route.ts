@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { getSessionUser } from "@/lib/auth";
 import { getDatabaseUrl } from "@/lib/env";
 import { getGapMapData } from "@/lib/gaps";
 
@@ -25,6 +26,11 @@ export async function GET(request: Request) {
     });
   }
 
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const { searchParams } = new URL(request.url);
   const rawDocId = searchParams.get("documentId");
 
@@ -41,7 +47,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    const data = await getGapMapData(documentId);
+    const data = await getGapMapData(documentId, user.id);
     return NextResponse.json({
       dbConfigured: true,
       ...data,

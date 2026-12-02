@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { getSessionUser } from "@/lib/auth";
 import { documents, getDb } from "@/lib/db";
 import { getDatabaseUrl } from "@/lib/env";
 
@@ -20,6 +21,11 @@ export async function DELETE(
     );
   }
 
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   const { id: rawId } = await context.params;
   const parsed = idParamSchema.safeParse(rawId);
   if (!parsed.success) {
@@ -33,7 +39,9 @@ export async function DELETE(
     const db = getDb();
     const deleted = await db
       .delete(documents)
-      .where(eq(documents.id, parsed.data))
+      .where(
+        and(eq(documents.id, parsed.data), eq(documents.userId, user.id))
+      )
       .returning({ id: documents.id });
 
     if (deleted.length === 0) {

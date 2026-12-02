@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { getSessionUser } from "@/lib/auth";
 import { chunks, documents, getDb } from "@/lib/db";
 import { getDatabaseUrl } from "@/lib/env";
 
@@ -23,12 +24,19 @@ export async function GET() {
     });
   }
 
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   try {
     const db = getDb();
     const readyDocs = await db
       .select()
       .from(documents)
-      .where(eq(documents.status, "ready"))
+      .where(
+        and(eq(documents.status, "ready"), eq(documents.userId, user.id))
+      )
       .orderBy(desc(documents.createdAt));
 
     if (readyDocs.length === 0) {
@@ -45,6 +53,12 @@ export async function GET() {
         chunkCount: sql<number>`count(*)::int`,
       })
       .from(chunks)
+      .where(
+        inArray(
+          chunks.documentId,
+          readyDocs.map((d) => d.id)
+        )
+      )
       .groupBy(chunks.documentId, chunks.topic)
       .orderBy(chunks.topic);
 

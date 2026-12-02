@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { desc, sql } from "drizzle-orm";
+import { desc, eq, inArray, sql } from "drizzle-orm";
+import { getSessionUser } from "@/lib/auth";
 import { chunks, documents, getDb } from "@/lib/db";
 import { getDatabaseUrl } from "@/lib/env";
 import type { DocumentSummary } from "@/lib/schemas";
@@ -7,7 +8,7 @@ import type { DocumentSummary } from "@/lib/schemas";
 export const dynamic = "force-dynamic";
 
 /**
- * Lists uploaded documents along with chunk counts and distinct topic labels.
+ * Lists uploaded documents owned by the authenticated user.
  */
 export async function GET() {
   if (!getDatabaseUrl()) {
@@ -17,11 +18,17 @@ export async function GET() {
     });
   }
 
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   try {
     const db = getDb();
     const docs = await db
       .select()
       .from(documents)
+      .where(eq(documents.userId, user.id))
       .orderBy(desc(documents.createdAt));
 
     if (docs.length === 0) {
@@ -38,6 +45,12 @@ export async function GET() {
         topics: sql<string[]>`array_agg(DISTINCT ${chunks.topic})`,
       })
       .from(chunks)
+      .where(
+        inArray(
+          chunks.documentId,
+          docs.map((d) => d.id)
+        )
+      )
       .groupBy(chunks.documentId);
 
     const statsByDoc = new Map(

@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { streamText } from "ai";
+import { and, desc, eq } from "drizzle-orm";
 import { getChatModel } from "@/lib/ai";
+import { getSessionUser } from "@/lib/auth";
+import { documents, getDb } from "@/lib/db";
 import { getEnvStatus } from "@/lib/env";
 import { getGapMapData } from "@/lib/gaps";
 import { TUTOR_SYSTEM_PROMPT, buildTutorContextPrompt } from "@/lib/prompts";
@@ -34,6 +37,11 @@ export async function POST(request: Request) {
     );
   }
 
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -53,19 +61,41 @@ export async function POST(request: Request) {
   let { missingConcepts, misconception } = parsed.data;
 
   try {
-    // Hydrate gap context from Gap Map when not explicitly provided.
-    if (missingConcepts.length === 0 && !misconception) {
-      const gapData = await getGapMapData(documentId);
-      const match = gapData.topics.find(
-        (t) =>
-          t.topic.toLowerCase() === topic.toLowerCase() &&
-          (documentId === undefined || t.documentId === documentId)
-      );
-      if (match) {
-        missingConcepts = match.topMissingConcepts;
-        misconception = match.latestMisconception;
-      }
+    const db = getDb();
+    const userDocs = await db
+      .select({ id: documents.id })
+      .from(documents)
+      .where(and(eq(documents.userId, user.id), eq(documents.status, "ready")))
+      .orderBy(desc(documents.createdAt));
+
+    const userDocIds = userDocs.map((d) => d.id);
+    if (userDocIds.length === 0) {
+      return new Response("Not covered in your material.", {
+        status: 200,
+        headers: { "Content-Type": "text/plain; charset=utf-8" },
+      });
     }
+
+    if (documentId !== undefined && !userDocIds.includes(documentId)) {
+      return NextResponse.json(
+        { error: "Document not found." },
+        { status: 404 }
+      );
+    }
+
+    // Hydrate gap context from Gap Map when not explicitly provided.
+    const gapData = await getGapMapData(documentId, user.id);
+    const match = gapData.topics.find(
+      (t) =>
+        t.topic.toLowerCase() === topic.toLowerCase() &&
+        (documentId === undefined || t.documentId === documentId)
+    );
+    if (missingConcepts.length === 0 && !misconception && match) {
+      missingConcepts = match.topMissingConcepts;
+      misconception = match.latestMisconception;
+    }
+
+    const scopedDocId = documentId ?? match?.documentId ?? userDocIds[0];
 
     const latestUserMsg =
       [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
@@ -76,7 +106,7 @@ export async function POST(request: Request) {
     }
 
     const chunks = await retrieveForTopic(topic, retrievalTerms, {
-      documentId,
+      documentId: scopedDocId,
     });
 
     if (chunks.length === 0) {

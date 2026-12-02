@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, type SQL } from "drizzle-orm";
 import { attempts, documents, getDb, questions } from "@/lib/db";
 import {
   computeTopicGapSummaries,
@@ -18,8 +18,16 @@ export interface GapMapData {
  * Loads graded attempts joined with question topics and document titles,
  * returning weakest-first topic mastery summaries.
  */
-export async function getGapMapData(documentId?: number): Promise<GapMapData> {
+export async function getGapMapData(
+  documentId?: number,
+  userId?: number
+): Promise<GapMapData> {
   const db = getDb();
+
+  const docFilter =
+    typeof userId === "number"
+      ? and(eq(documents.status, "ready"), eq(documents.userId, userId))
+      : eq(documents.status, "ready");
 
   const readyDocs = await db
     .select({
@@ -27,7 +35,7 @@ export async function getGapMapData(documentId?: number): Promise<GapMapData> {
       title: documents.title,
     })
     .from(documents)
-    .where(eq(documents.status, "ready"))
+    .where(docFilter)
     .orderBy(desc(documents.createdAt));
 
   const baseQuery = db
@@ -45,10 +53,22 @@ export async function getGapMapData(documentId?: number): Promise<GapMapData> {
     .innerJoin(questions, eq(attempts.questionId, questions.id))
     .innerJoin(documents, eq(questions.documentId, documents.id));
 
+  const attemptConditions: SQL[] = [];
+  if (typeof documentId === "number") {
+    attemptConditions.push(eq(documents.id, documentId));
+  }
+  if (typeof userId === "number") {
+    attemptConditions.push(eq(documents.userId, userId));
+  }
+
   const rows =
-    typeof documentId === "number"
+    attemptConditions.length > 0
       ? await baseQuery
-          .where(eq(documents.id, documentId))
+          .where(
+            attemptConditions.length === 1
+              ? attemptConditions[0]
+              : and(...attemptConditions)
+          )
           .orderBy(desc(attempts.createdAt))
       : await baseQuery.orderBy(desc(attempts.createdAt));
 

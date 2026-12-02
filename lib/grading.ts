@@ -1,7 +1,7 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getChatModel } from "@/lib/ai";
-import { attempts, getDb, questions } from "@/lib/db";
+import { attempts, documents, getDb, questions } from "@/lib/db";
 import { sanitizeGradingResult } from "@/lib/grading-utils";
 import { GRADING_SYSTEM_PROMPT, buildGradingUserPrompt } from "@/lib/prompts";
 import { retrieveForGrading } from "@/lib/retrieval";
@@ -86,13 +86,27 @@ export async function gradeAnswerWithRag(
 export async function gradeQuestionAttempt(params: {
   questionId: number;
   studentAnswer: string;
+  userId?: number;
 }): Promise<GradeResponsePayload> {
   const db = getDb();
 
   const [question] = await db
-    .select()
+    .select({
+      id: questions.id,
+      documentId: questions.documentId,
+      prompt: questions.prompt,
+      answerKey: questions.answerKey,
+    })
     .from(questions)
-    .where(eq(questions.id, params.questionId))
+    .innerJoin(documents, eq(questions.documentId, documents.id))
+    .where(
+      typeof params.userId === "number"
+        ? and(
+            eq(questions.id, params.questionId),
+            eq(documents.userId, params.userId)
+          )
+        : eq(questions.id, params.questionId)
+    )
     .limit(1);
 
   if (!question) {

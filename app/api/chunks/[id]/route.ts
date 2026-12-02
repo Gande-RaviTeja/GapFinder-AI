@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import { chunks, getDb } from "@/lib/db";
+import { getSessionUser } from "@/lib/auth";
+import { chunks, documents, getDb } from "@/lib/db";
 import { getDatabaseUrl } from "@/lib/env";
 
 const chunkIdSchema = z.coerce.number().int().positive();
@@ -18,6 +19,11 @@ export async function GET(
       { error: "DATABASE_URL is not configured." },
       { status: 503 }
     );
+  }
+
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const { id: rawId } = await context.params;
@@ -37,7 +43,8 @@ export async function GET(
         content: chunks.content,
       })
       .from(chunks)
-      .where(eq(chunks.id, parsed.data))
+      .innerJoin(documents, eq(chunks.documentId, documents.id))
+      .where(and(eq(chunks.id, parsed.data), eq(documents.userId, user.id)))
       .limit(1);
 
     if (!chunk) {

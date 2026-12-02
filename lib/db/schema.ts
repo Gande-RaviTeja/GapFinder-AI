@@ -45,17 +45,37 @@ export interface AttemptCitation {
 }
 
 /**
- * Uploaded study materials (notes, slides, textbook PDFs).
+ * Registered student accounts for multi-user library & progress isolation.
  */
-export const documents = pgTable("documents", {
+export const users = pgTable("users", {
   id: serial("id").primaryKey(),
-  title: text("title").notNull(),
-  pages: integer("pages").notNull().default(0),
-  status: documentStatusEnum("status").notNull().default("pending"),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true })
     .notNull()
     .defaultNow(),
 });
+
+/**
+ * Uploaded study materials (notes, slides, textbook PDFs).
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").references(() => users.id, {
+      onDelete: "cascade",
+    }),
+    title: text("title").notNull(),
+    pages: integer("pages").notNull().default(0),
+    status: documentStatusEnum("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [index("documents_user_id_idx").on(table.userId)]
+);
 
 /**
  * Page-scoped text chunks with 1536-dim OpenAI embeddings and stored tsvector.
@@ -144,6 +164,8 @@ export const attempts = pgTable(
   ]
 );
 
+export type User = typeof users.$inferSelect;
+export type NewUser = typeof users.$inferInsert;
 export type Document = typeof documents.$inferSelect;
 export type NewDocument = typeof documents.$inferInsert;
 export type Chunk = typeof chunks.$inferSelect;

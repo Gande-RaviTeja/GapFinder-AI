@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
+import { getSessionUser } from "@/lib/auth";
 import { chunkPages } from "@/lib/chunking";
 import { chunks, documents, getDb } from "@/lib/db";
 import { embedChunks } from "@/lib/embeddings";
@@ -53,6 +54,11 @@ export async function POST(request: Request) {
       },
       { status: 503 }
     );
+  }
+
+  const user = await getSessionUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   let formData: FormData;
@@ -139,6 +145,7 @@ export async function POST(request: Request) {
         const [createdDoc] = await db
           .insert(documents)
           .values({
+            userId: user.id,
             title,
             pages: totalPages,
             status: "processing",
